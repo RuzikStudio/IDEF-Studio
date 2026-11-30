@@ -35,7 +35,7 @@ jobs:
           test -d "$app/Contents/Resources/examples"
           codesign --verify --deep --strict --verbose=2 "$app"
           exe="$app/Contents/MacOS/IDEF Studio"
-          lipo -verify_arch arm64 "$exe"
+          lipo "$exe" -verify_arch arm64
           node tests/macos-launch.cjs "$exe"
       - uses: actions/upload-artifact@v4
         with:
