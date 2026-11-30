@@ -1,6 +1,15 @@
 # IDEF Studio
 
 [![Скачать для Windows](https://img.shields.io/badge/Windows_x64-Setup_0.7.1-2563eb?style=for-the-badge&logo=windows)](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-0.7.1-Windows-x64-Setup.exe)
+[![Скачать для macOS](https://img.shields.io/badge/macOS_Apple_Silicon-DMG_0.7.1-334155?style=for-the-badge&logo=apple)](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-0.7.1-macOS-arm64.dmg)
+
+[Windows без установки — ZIP](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-Windows-x64.zip) · [SHA-256 для Windows](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/SHA256.txt) · [SHA-256 для macOS](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/SHA256-macOS.txt)
+
+На Windows запустите Setup. Если скачали ZIP, распакуйте весь архив и откройте **IDEF Studio.exe**. На Mac с Apple Silicon и macOS 13 или новее откройте DMG и перетащите **IDEF Studio** в «Программы». Аккаунт GitHub и Node.js для запуска не нужны.
+
+IDEF Studio — локальный учебный редактор диаграмм. Версия 0.7.1, предварительный выпуск.
+
+[![Скачать для Windows](https://img.shields.io/badge/Windows_x64-Setup_0.7.1-2563eb?style=for-the-badge&logo=windows)](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-0.7.1-Windows-x64-Setup.exe)
 
 [Windows без установки — ZIP](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-Windows-x64.zip) · [Контрольные суммы SHA-256](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/SHA256.txt)
 
@@ -76,11 +85,4 @@ GPL-3.0-only, см. LICENSE. Уведомления зависимостей —
 
 На Mac с macOS 13 или новее выполните `npm ci` и `npm run package:mac`. Откройте DMG из папки `release` и перетащите IDEF Studio в «Программы». В GitHub Actions тот же DMG собирает задача **macOS installer**.
 
-Сборка использует локальную подпись ad hoc. Для восстановления подписи доверенной копии приложения выполните в Терминале следующий блок.
-
-```bash
-app="/Applications/IDEF Studio.app"
-codesign --force --deep --sign - "$app" &&
-  codesign --verify --deep --strict --verbose=2 "$app" &&
-  open "$app"
-```
+Сборка подписана ad hoc и не нотариализована Apple. Если macOS блокирует первый запуск доверенной копии, следуйте [инструкции Apple](https://support.apple.com/ru-ru/102445).
