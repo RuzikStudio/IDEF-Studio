@@ -21,6 +21,7 @@ import {
   deleteArrow,
   removeDiagramArrow,
   branchArrow,
+  moveArrowAttachment,
   validate,
 } from "../src/model.ts";
 import { intersects } from "../src/router.ts";
@@ -291,4 +292,62 @@ test("straightening clears a manual jog and keeps a blocked route intact", () =>
   assert.equal(straightenArrow(d, a), true);
   assert.equal(a.waypoints, undefined);
   assert.equal(clear(d, a).points.length, 2);
+});
+
+test("moving a branch root reunites split boundary points and leaves other flows alone", () => {
+  const p = newProject();
+  const id = p.rootId;
+  const first = addBlock(p, id, "First");
+  const second = addBlock(p, id, "Second");
+  const a = addArrow(
+    p,
+    id,
+    boundary("bottom", 0.3),
+    nodeEnd(first.id, "bottom"),
+  );
+  const b = branchArrow(p, id, a.id);
+  b.source!.at = 0.36;
+  b.target = nodeEnd(second.id, "bottom");
+  const unrelated = addArrow(
+    p,
+    id,
+    boundary("bottom", 0.36),
+    nodeEnd(second.id, "bottom", 0.8),
+  );
+  const d = p.diagrams[id];
+  moveArrowAttachment(d, b, "source", 0.43);
+  assert.equal(a.source!.at, 0.43);
+  assert.equal(b.source!.at, 0.43);
+  assert.equal(unrelated.source!.at, 0.36);
+  moveArrowAttachment(d, b, "target", 0.78);
+  assert.equal(a.target!.at, 0.5);
+  assert.equal(b.target!.at, 0.78);
+});
+
+test("branches feed a shared output while separate inherited streams keep their own attachments", () => {
+  const p = newProject();
+  const id = p.rootId;
+  const first = addBlock(p, id);
+  const parent = addArrow(
+    p,
+    id,
+    nodeEnd(first.id, "right"),
+    boundary("right", 0.3),
+  );
+  const d = p.diagrams[decompose(p, id, first.id)];
+  const original = d.arrows[0];
+  original.source = nodeEnd(d.nodes[0].id, "right");
+  const copy = branchArrow(p, d.id, original.id);
+  copy.source = nodeEnd(d.nodes[1].id, "right");
+  moveArrowAttachment(d, copy, "target", 0.65);
+  assert.equal(original.target!.at, 0.65);
+  const separate = {
+    ...clone(copy),
+    id: "separate",
+    originArrowId: parent.id + "-other",
+  };
+  d.arrows.push(separate);
+  moveArrowAttachment(d, copy, "target", 0.72);
+  assert.equal(original.target!.at, 0.72);
+  assert.equal(separate.target!.at, 0.65);
 });

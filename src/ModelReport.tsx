@@ -44,7 +44,7 @@ export function ProcessFields({
   update: (fn: (n: Block) => void) => void;
   jump: (id: string) => void;
 }) {
-  if (notation === "IDEF1X" || n.contextOf) return null;
+  if (notation === "IDEF1X" || notation === "ERD" || n.contextOf) return null;
   const scenarios = Object.values(p.diagrams)
     .filter((d) => notationOf(p, d.id) === "IDEF3")
     .map((d) => ({ id: d.id, name: "Сценарий · " + diagramTitle(p, d.id) }));
@@ -336,7 +336,7 @@ function ReportBody({ p, query = "", section="all" }: { p: Project; query?: stri
             })}
         </tbody>
       </table>
-      </>}{["all","cost"].includes(section)&&p.notation !== "IDEF1X" && (
+      </>}{["all","cost"].includes(section)&&!["IDEF1X","ERD"].includes(p.notation) && (
         <>
           <h2>Стоимость работ, ₽</h2>
           <p>Общая стоимость · {money(p.diagrams[p.rootId].nodes.filter(isWork).reduce((sum,n)=>sum+costOf(p,n),0))} ₽</p><table>
@@ -417,7 +417,7 @@ export function ModelReport({
       >
         <header>
           <h2>Отчёт по модели</h2>
-          <select aria-label="Раздел отчёта" value={section} onChange={e=>setSection(e.target.value)}><option value="all">Вся модель</option><option value="tree">Дерево узлов</option><option value="dictionary">Словари</option><option value="lanes">Дорожки IDEF3</option><option value="cost">Затраты</option></select>
+          <select aria-label="Раздел отчёта" value={section} onChange={e=>setSection(e.target.value)}><option value="all">Вся модель</option><option value="tree">Дерево узлов</option><option value="dictionary">Словари</option><option value="lanes">Дорожки IDEF3</option>{!["IDEF1X","ERD"].includes(project.notation) && <option value="cost">Затраты</option>}</select>
           <input
             aria-label="Поиск в словарях"
             placeholder="Поиск в словарях"

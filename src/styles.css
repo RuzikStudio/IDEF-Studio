@@ -1325,3 +1325,58 @@ kbd {
 .canvas-focus > .properties {
   display: none;
 }
+
+.erd-columns, .erd-cardinalities {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.erd-columns-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.erd-columns-heading .secondary-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.erd-column {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  min-width: 0;
+}
+.erd-column-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  width: 100%;
+  min-height: 35px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border-radius: 6px;
+}
+.erd-column-toggle:hover, .erd-column-toggle[aria-expanded="true"] { background: var(--selection); }
+.erd-column-toggle:active { background: var(--desk); }
+.erd-column-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.erd-column-toggle span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erd-column-toggle small { color: var(--secondary); font-weight: 600; }
+.erd-column-form:not([hidden]) {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+.erd-column-form input:not([type="checkbox"]), .erd-column-form select, .erd-cardinalities select {
+  min-width: 0;
+  width: 100%;
+}
+.erd-column-form label, .erd-cardinalities label { margin: 0; }
+.erd-flags { display: grid; gap: 6px; }
+.erd-flags label { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.erd-flags input[type="checkbox"] { width: auto; margin: 0; }
+.erd-empty { color: var(--secondary); margin: 0; font-size: 12px; }

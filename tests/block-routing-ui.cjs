@@ -140,11 +140,46 @@ async function drag(page, locator, dx, dy) {
     expect(sources[0]).toEqual(sources[1]);
     await expect(page.locator("[data-arrow-label]")).toHaveCount(1);
     await expect(labelFor(id)).toContainText("Новый поток");
-    await page.screenshot({
-      path: path.join(root, "test-results", "block-routing.png"),
-    });
+    const anchor = page.locator('[data-arrow-endpoint="source"]');
+    const movedLineStarts = () =>
+      page
+        .locator('polyline[marker-end][stroke="' + color + '"]')
+        .evaluateAll((lines) =>
+          lines.map((line) => [
+            line.points.getItem(0).x,
+            line.points.getItem(0).y,
+          ]),
+        );
+    await anchor.scrollIntoViewIfNeeded();
+    await drag(page, anchor, 0, 16);
+    await expect.poll(movedLineStarts).not.toEqual(sources);
+    const moved = await movedLineStarts();
+    expect(moved[0]).toEqual(moved[1]);
+    expect(moved[0]).not.toEqual(sources[0]);
+    await page
+      .getByRole("button", { name: "Отменить (Ctrl+Z)", exact: true })
+      .click();
+    await expect.poll(movedLineStarts).toEqual(sources);
+
+    await nodes.nth(0).click();
+    await page
+      .getByRole("button", { name: "Добавить управление", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Добавить ветвь" }).click();
+    await nodes.nth(1).click();
+    const boundaryHandles = page.locator("[data-arrow-boundary]");
+    await expect(boundaryHandles).toHaveCount(2);
+    const beforeBoundary = await boundaryHandles.last().getAttribute("cx");
+    await drag(page, boundaryHandles.last(), 27, 0);
+    await expect(boundaryHandles.last()).not.toHaveAttribute(
+      "cx",
+      beforeBoundary,
+    );
+    const afterBoundary = await boundaryHandles.last().getAttribute("cx");
+    expect(afterBoundary).not.toEqual(beforeBoundary);
+    await expect(boundaryHandles.first()).toHaveAttribute("cx", afterBoundary);
     console.log(
-      "Block click, straight routing after move and resize, inherited removal, branch color and label passed",
+      "Block click, straight routing after move and resize, inherited removal, shared branch movement and undo, color and label passed",
     );
   } finally {
     await app.evaluate(({ app }) => app.exit());

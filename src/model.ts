@@ -15,7 +15,17 @@ import {
   type NodeKind,
 } from "./dfd";
 import { attributes } from "./idef1x";
-export type Notation = "IDEF0" | "DFD" | "IDEF3" | "IDEF1X";
+import {
+  erdTableHeight,
+  isErdCardinality,
+  isErdColumns,
+  newErdColumn,
+  removeErdReferences,
+  validateErd,
+  type ErdCardinality,
+  type ErdColumn,
+} from "./erd";
+export type Notation = "IDEF0" | "DFD" | "IDEF3" | "IDEF1X" | "ERD";
 export type Side = "left" | "top" | "right" | "bottom";
 export type Endpoint =
   | { kind: "node"; nodeId: string; side: Side; at: number; fixed?: boolean }
@@ -30,6 +40,7 @@ export type Block = {
   synchronous?: boolean;
   referentId?: string;
   attributes?: string;
+  columns?: ErdColumn[];
   junction?: "AND" | "OR" | "XOR";
   id: string;
   name: string;
@@ -48,6 +59,8 @@ export type Arrow = {
   identifying?: boolean;
   cardinality?: "many" | "oneOrMore" | "zeroOrOne" | "one";
   optionalParent?: boolean;
+  sourceCardinality?: ErdCardinality;
+  targetCardinality?: ErdCardinality;
   id: string;
   flowId: string;
   source: Endpoint | null;
@@ -165,6 +178,11 @@ export function addBlock(
     b.h = 220;
     b.attributes = "PK id\nНазвание";
   }
+  if (notationOf(p, did) === "ERD") {
+    b.columns = [newErdColumn("id", "INTEGER", true)];
+    b.w = 306;
+    b.h = erdTableHeight(b);
+  }
   p.diagrams[did].nodes.push(b);
   return b;
 }
@@ -179,9 +197,16 @@ export function addArrow(
     const error = dfdConnectionError(p.diagrams[did], source, target);
     if (error) throw Error(error);
   }
+  const erd = notationOf(p, did) === "ERD";
+  if (erd && (source?.kind !== "node" || target?.kind !== "node"))
+    throw Error("Оба конца связи ERD должны быть подключены к таблицам.");
   const flowId = uid();
   p.flows[flowId] = { name };
   const a: Arrow = { id: uid(), flowId, source, target };
+  if (erd) {
+    a.sourceCardinality = "one";
+    a.targetCardinality = "many";
+  }
   if (notationOf(p, did) === "IDEF0" && did !== p.rootId) {
     if (source?.kind === "boundary") a.tunnelSource = true;
     if (target?.kind === "boundary") a.tunnelTarget = true;
@@ -237,7 +262,7 @@ export function icomCode(
 }
 export function diagramCode(p: Project, did: string): string {
   const d = p.diagrams[did];
-  if (notationOf(p, did) === "IDEF1X") return "Модель данных";
+  if (["IDEF1X", "ERD"].includes(notationOf(p, did))) return "Модель данных";
   if (notationOf(p, did) === "IDEF3")
     return d.parentNodeId ? "Декомпозиция" : "Сценарий";
   if (notationOf(p, did) === "DFD")
@@ -248,7 +273,7 @@ export function diagramCode(p: Project, did: string): string {
   return blockCode(p, d.parentDiagramId, d.parentNodeId!);
 }
 export function blockCode(p: Project, did: string, nid: string): string {
-  if (notationOf(p, did) === "IDEF1X") return "";
+  if (["IDEF1X", "ERD"].includes(notationOf(p, did))) return "";
   if (notationOf(p, did) === "IDEF3")
     return String(p.diagrams[did].nodes.findIndex((n) => n.id === nid) + 1);
   if (notationOf(p, did) === "DFD") return dfdBlockCode(p, did, nid);
@@ -280,7 +305,7 @@ export function decompose(
   count = 3,
   notation: Notation = notationOf(p, did),
 ): string {
-  if (notationOf(p, did) === "IDEF1X")
+  if (["IDEF1X", "ERD"].includes(notationOf(p, did)))
     throw Error("Сущности не декомпозируются");
   const n = p.diagrams[did].nodes.find((n) => n.id === nid);
   if (!n) throw Error("Функция не найдена");
@@ -316,6 +341,13 @@ export function decompose(
 }
 // Boundary continuations refer to a parent arrow and share its flow, never copied labels.
 export function syncInheritance(p: Project): void {
+  if (p.notation === "ERD") {
+    for (const n of p.diagrams[p.rootId].nodes) {
+      n.h = Math.max(n.h, erdTableHeight(n));
+      n.y = Math.min(n.y, PAGE.bottom - 15 - n.h);
+    }
+    return;
+  }
   if (p.notation === "IDEF1X") {
     for (const d of Object.values(p.diagrams))
       for (const n of d.nodes)
@@ -407,6 +439,7 @@ export function deleteBlock(p: Project, did: string, nid: string): void {
   };
   if (n.childId) removeTree(n.childId);
   d.nodes = d.nodes.filter((b) => b.id !== nid);
+  if (p.notation === "ERD") removeErdReferences(d, nid);
   d.arrows = d.arrows.filter((a) => {
     const hitS = a.source?.kind === "node" && a.source.nodeId === nid,
       hitT = a.target?.kind === "node" && a.target.nodeId === nid;
@@ -457,6 +490,47 @@ export function deleteArrow(p: Project, did: string, aid: string): void {
   } else d.arrows = d.arrows.filter((a) => a.id !== aid);
   syncInheritance(p);
 }
+type ArrowEnd = "source" | "target";
+
+function branchRootEnd(a: Arrow): ArrowEnd {
+  return (a.target?.kind === "boundary" && a.target.side === "right") ||
+    a.inheritedDirection === "out"
+    ? "target"
+    : "source";
+}
+
+export function branchRootArrows(d: Diagram, a: Arrow, end: ArrowEnd): Arrow[] {
+  const anchor = a[end];
+  if (!anchor || end !== branchRootEnd(a)) return [a];
+  // The offset may already differ in diagrams edited before grouped dragging.
+  return d.arrows.filter((other) => {
+    const ep = other[end];
+    return (
+      other.flowId === a.flowId &&
+      other.originArrowId === a.originArrowId &&
+      end === branchRootEnd(other) &&
+      ep?.side === anchor.side &&
+      (anchor.kind === "boundary"
+        ? ep.kind === "boundary"
+        : ep.kind === "node" && ep.nodeId === anchor.nodeId)
+    );
+  });
+}
+
+export function moveArrowAttachment(
+  d: Diagram,
+  a: Arrow,
+  end: ArrowEnd,
+  at: number,
+): void {
+  for (const arrow of branchRootArrows(d, a, end)) {
+    const ep = arrow[end];
+    if (!ep) continue;
+    ep.at = at;
+    if (ep.kind === "node") ep.fixed = true;
+  }
+}
+
 export function branchArrow(p: Project, did: string, aid: string): Arrow {
   const d = p.diagrams[did],
     a = d.arrows.find((a) => a.id === aid)!;
@@ -469,10 +543,7 @@ export function branchArrow(p: Project, did: string, aid: string): Arrow {
     labelDx: 0,
     labelDy: 0,
   };
-  if (
-    (b.target?.kind === "boundary" && b.target.side === "right") ||
-    b.inheritedDirection === "out"
-  ) {
+  if (branchRootEnd(b) === "target") {
     b.source = null;
     delete b.tunnelSource;
   } else {
@@ -877,6 +948,7 @@ export function validate(p: Project): Issue[] {
   );
 }
 function validateDiagram(p: Project, diagram: Diagram): Issue[] {
+  if (p.notation === "ERD") return validateErd(diagram);
   if (p.notation === "IDEF1X") {
     const issues: Issue[] = [];
     for (const d of [diagram]) {
@@ -1041,6 +1113,7 @@ function validateDiagram(p: Project, diagram: Diagram): Issue[] {
 }
 export function serialize(p: Project): string {
   const extended =
+    p.notation === "ERD" ||
     Object.values(p.diagrams).some(
       (d) =>
         d.notation ||
@@ -1056,7 +1129,8 @@ export function serialize(p: Project): string {
             n.synchronous,
           ].some((v) => v !== undefined),
         ),
-    ) || Object.values(p.flows).some((f) => f.definition !== undefined);
+    ) ||
+    Object.values(p.flows).some((f) => f.definition !== undefined);
   return JSON.stringify({ ...p, version: extended ? 4 : 3 }, null, 2);
 }
 export function parseProject(text: string): Project {
@@ -1079,7 +1153,7 @@ export function parseProject(text: string): Project {
     p.showCrossings = true;
   }
   if (
-    !["IDEF0", "DFD", "IDEF3", "IDEF1X"].includes(p.notation) ||
+    !["IDEF0", "DFD", "IDEF3", "IDEF1X", "ERD"].includes(p.notation) ||
     typeof p.showCrossings !== "boolean"
   )
     fail();
@@ -1143,6 +1217,10 @@ export function parseProject(text: string): Project {
         (typeof n.attributes !== "string" || n.attributes.length > 10000)
       )
         fail();
+      if (p.notation === "ERD") {
+        if (!isErdColumns(n.columns) || n.childId || n.contextOf || n.junction)
+          fail();
+      } else if (n.columns !== undefined) fail();
       if (
         n.kind !== undefined &&
         !["process", "entity", "store"].includes(n.kind)
@@ -1172,6 +1250,20 @@ export function parseProject(text: string): Project {
     }
     for (const a of d.arrows) {
       reg(a.id);
+      if (p.notation === "ERD") {
+        if (
+          a.source?.kind !== "node" ||
+          a.target?.kind !== "node" ||
+          a.originArrowId ||
+          !isErdCardinality(a.sourceCardinality) ||
+          !isErdCardinality(a.targetCardinality)
+        )
+          fail();
+      } else if (
+        a.sourceCardinality !== undefined ||
+        a.targetCardinality !== undefined
+      )
+        fail();
       if (
         a.cardinality !== undefined &&
         !["many", "oneOrMore", "zeroOrOne", "one"].includes(a.cardinality)
@@ -1342,6 +1434,11 @@ export function parseProject(text: string): Project {
       }
   };
   if (p.diagrams[p.rootId].parentDiagramId) fail();
+  if (
+    p.notation === "ERD" &&
+    (entries.length !== 1 || p.diagrams[p.rootId].notation)
+  )
+    fail();
   walk(p.rootId);
   if (visited.size !== entries.length) fail();
   for (const flow of Object.values(p.flows)) {

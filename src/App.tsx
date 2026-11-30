@@ -6,6 +6,8 @@ import {
 } from "./ports";
 import { ModelReport, ProcessFields } from "./ModelReport";
 import { idef1xDemo } from "./idef1x";
+import { addErdRelationship, erdDemo, erdTableHeight } from "./erd";
+import { ErdColumns, ErdRelationship } from "./ErdEditors";
 import {
   useState,
   useRef,
@@ -66,6 +68,8 @@ import {
   deleteBlock,
   removeDiagramArrow,
   branchArrow,
+  branchRootArrows,
+  moveArrowAttachment,
   syncInheritance,
   clone,
   serialize,
@@ -246,14 +250,14 @@ export default function App() {
     [count, setCount] = useState(3),
     [replace, setReplace] = useState<"new" | "demo" | null>(null),
     [exportMenu, setExportMenu] = useState(false);
-  const [newNotation, setNewNotation] = useState<
-    "IDEF0" | "DFD" | "IDEF3" | "IDEF1X"
-  >("IDEF0");
+  const [newNotation, setNewNotation] = useState<Project["notation"]>("IDEF0");
   const [childNotation, setChildNotation] =
     useState<Project["notation"]>("IDEF0");
   const [report, setReport] = useState(false);
   const notation = project.diagrams[did]?.notation ?? project.notation;
-  const er = notation === "IDEF1X";
+  const erd = notation === "ERD";
+  const idef1x = notation === "IDEF1X";
+  const er = idef1x || erd;
   const idef3 = notation === "IDEF3";
   const dfd = notation !== "IDEF0";
   const past = useRef<Project[]>([]),
@@ -499,7 +503,7 @@ export default function App() {
   useEffect(() => window.desktop?.onSave(() => void save()), []);
   function askDecompose(id: string) {
     if (er) {
-      notify("В IDEF1X сущности связываются на одной диаграмме.");
+      notify("В " + notation + " сущности связываются на одной диаграмме.");
       return;
     }
     const n = d.nodes.find((n) => n.id === id)!;
@@ -552,15 +556,19 @@ export default function App() {
       id = addBlock(
         p,
         currentId,
-        er
-          ? "Сущность"
-          : idef3
-            ? "Действие"
-            : dfd
-              ? kindNames[kind]
-              : "Новая функция",
+        erd
+          ? "Таблица " + (i + 1)
+          : er
+            ? "Сущность"
+            : idef3
+              ? "Действие"
+              : dfd
+                ? kindNames[kind]
+                : "Новая функция",
         190 + (i % 3) * 390,
-        180 + Math.floor(i / 3) * (er ? 260 : 170),
+        erd
+          ? Math.min(650, 165 + Math.floor(i / 3) * 145)
+          : 180 + Math.floor(i / 3) * (er ? 260 : 170),
         kind,
       ).id;
     });
@@ -602,7 +610,25 @@ export default function App() {
     setSelected(id);
     setConnection(null);
   }
+  function connectTable(id: string) {
+    const start = connection?.start;
+    if (start?.kind !== "node") {
+      setConnection({ start: nodeEnd(id, "right") });
+      setSelected(id);
+      return;
+    }
+    let relation = "";
+    commit((p) => {
+      relation = addErdRelationship(p, currentId, start.nodeId, id).id;
+    });
+    setSelected(relation);
+    setConnection(null);
+  }
   function connectBlock(e: React.MouseEvent, id: string) {
+    if (erd) {
+      connectTable(id);
+      return;
+    }
     const block = d.nodes.find((n) => n.id === id)!;
     const point = coords(e);
     const stub = d.arrows.find((a) => a.id === connection?.arrowId);
@@ -778,9 +804,11 @@ export default function App() {
       n.y = Math.max(125, Math.min(740 - n.h, snap(n.y + dy)));
     }
     if (state.kind === "resize" && n) {
-      const minimumHeight = er
-        ? Math.min(n.h, 90 + (n.attributes || "").split("\n").length * 21)
-        : 62;
+      const minimumHeight = erd
+        ? erdTableHeight(n)
+        : er
+          ? Math.min(n.h, 90 + (n.attributes || "").split("\n").length * 21)
+          : 62;
       n.w = Math.max(
         er ? 180 : 115,
         Math.min(PAGE.right - 20 - n.x, snap(n.w + dx)),
@@ -819,27 +847,29 @@ export default function App() {
         const start = horizontal
           ? (endpoint.x - block.x) / block.w
           : (endpoint.y - block.y) / block.h;
-        ep.at = Math.max(0.01, Math.min(0.99, start + offset));
-        ep.fixed = true;
+        moveArrowAttachment(
+          dd,
+          a,
+          state.endpoint,
+          Math.max(0.01, Math.min(0.99, start + offset)),
+        );
       }
     }
     if (state.kind === "boundary" && a) {
-      const ep =
-        a.source?.kind === "boundary"
-          ? a.source
-          : a.target?.kind === "boundary"
-            ? a.target
-            : null;
-      if (ep)
-        ep.at = Math.max(
-          0.03,
-          Math.min(
-            0.97,
-            ep.side === "left" || ep.side === "right"
-              ? (pt.y - PAGE.top) / (PAGE.bottom - PAGE.top)
-              : (pt.x - PAGE.left) / (PAGE.right - PAGE.left),
-          ),
+      const end = a.source?.kind === "boundary" ? "source" : "target";
+      const ep = a[end];
+      if (ep?.kind === "boundary") {
+        const vertical = ep.side === "left" || ep.side === "right";
+        const offset = vertical
+          ? dy / (PAGE.bottom - PAGE.top)
+          : dx / (PAGE.right - PAGE.left);
+        moveArrowAttachment(
+          dd,
+          a,
+          end,
+          Math.max(0.03, Math.min(0.97, ep.at + offset)),
         );
+      }
     }
     projectRef.current = p;
     setProject(p);
@@ -912,38 +942,43 @@ export default function App() {
     );
   }
   function changeEndpoint(which: "source" | "target", value: string) {
-    if (dfd && arrow) {
-      if (inheritedEnd(arrow, which)) return;
-      const [id, side] = value.split("|");
-      const ep = value ? nodeEnd(id, side as Side) : null;
-      const error = dfdConnectionError(
-        d,
-        which === "source" ? ep : arrow.source,
-        which === "target" ? ep : arrow.target,
-        !!arrow.originArrowId,
-      );
-      if (error) {
-        notify(error);
-        return;
+    if (!arrow) return;
+    const [nodeId, sideValue] = value.split("|");
+    const side = sideValue as Side;
+    const next = value
+      ? nodeEnd(nodeId, side, freeSlot(occupied(d, nodeId, side)))
+      : null;
+    const group =
+      next && !erd
+        ? branchRootArrows(project.diagrams[currentId], arrow, which)
+        : [arrow];
+    if (dfd && !erd) {
+      if (group.some((a) => inheritedEnd(a, which))) return;
+      for (const a of group) {
+        const error = dfdConnectionError(
+          d,
+          which === "source" ? next : a.source,
+          which === "target" ? next : a.target,
+          !!a.originArrowId,
+        );
+        if (error) {
+          notify(error);
+          return;
+        }
       }
     }
-    if (!value && !arrow?.[which === "source" ? "target" : "source"]) {
+    if (!next && !arrow[which === "source" ? "target" : "source"]) {
       notify("У стрелки должен оставаться хотя бы один подключённый конец.");
       return;
     }
+    const ids = new Set(group.map((a) => a.id));
     commit((p) => {
-      const a = p.diagrams[currentId].arrows.find((a) => a.id === arrow!.id)!;
-      if (!value) a[which] = null;
-      else {
-        const [nodeId, side] = value.split("|");
-        a[which] = nodeEnd(
-          nodeId,
-          side as Side,
-          freeSlot(occupied(p.diagrams[currentId], nodeId, side as Side)),
-        );
+      for (const a of p.diagrams[currentId].arrows) {
+        if (!ids.has(a.id)) continue;
+        a[which] = next ? { ...next } : null;
+        if (!next)
+          delete a[which === "source" ? "tunnelSource" : "tunnelTarget"];
       }
-      if (!a[which])
-        delete a[which === "source" ? "tunnelSource" : "tunnelTarget"];
     });
   }
   function renderTree(id: string, depth = 0): ReactNode {
@@ -962,9 +997,11 @@ export default function App() {
               <FileText size={13} />
             )}
           </span>
-          <b>{diagramCode(project, id)}</b>
+          <b>{erd ? "ERD" : diagramCode(project, id)}</b>
           <span>
-            {id === project.rootId ? "Контекст" : diagramTitle(project, id)}
+            {id === project.rootId && !erd
+              ? "Контекст"
+              : diagramTitle(project, id)}
           </span>
           {id === currentId && <i />}
         </button>
@@ -977,8 +1014,11 @@ export default function App() {
               className={`tree-row leaf ${id === currentId && n.id === selected ? "chosen" : ""}`}
               style={{ paddingLeft: 32 + depth * 16 }}
               onClick={() => {
-                navigate(id);
-                setSelected(n.id);
+                if (erd && connection) connectTable(n.id);
+                else {
+                  navigate(id);
+                  setSelected(n.id);
+                }
               }}
             >
               <span className="tree-chevron">
@@ -1080,11 +1120,13 @@ export default function App() {
               <span className="tip-icon">
                 <GitBranch size={18} />
               </span>
-              <strong>От общего к частному</strong>
+              <strong>{erd ? "Модель данных" : "От общего к частному"}</strong>
               <p>
-                {dfd
-                  ? "Соедините элементы и настройте свойства выбранной связи."
-                  : "Раскройте функцию: её стрелки перейдут на границы дочерней диаграммы."}
+                {erd
+                  ? "Добавьте таблицы и укажите кратность на концах связей."
+                  : dfd
+                    ? "Соедините элементы и настройте свойства выбранной связи."
+                    : "Раскройте функцию: её стрелки перейдут на границы дочерней диаграммы."}
               </p>
               <button onClick={() => setHelp(true)}>
                 Как это работает <ArrowUpRight size={14} />
@@ -1110,12 +1152,16 @@ export default function App() {
               <span className="crumb-current">
                 {diagramCode(project, currentId)}
               </span>
-              <span className="crumb-divider">/</span>
-              <span>
-                {currentId === project.rootId
-                  ? "Контекстная диаграмма"
-                  : "Декомпозиция"}
-              </span>
+              {!erd && (
+                <>
+                  <span className="crumb-divider">/</span>
+                  <span>
+                    {currentId === project.rootId
+                      ? "Контекстная диаграмма"
+                      : "Декомпозиция"}
+                  </span>
+                </>
+              )}
             </div>
             <div className="diagram-title-row">
               <h1>{diagramTitle(project, currentId)}</h1>
@@ -1166,10 +1212,17 @@ export default function App() {
               </IconButton>
               <button className="tool-button" onClick={() => makeBlock()}>
                 <Plus size={17} />
-                {er ? "Сущность" : dfd ? "Процесс" : "Функция"}
+                {erd
+                  ? "Таблица"
+                  : er
+                    ? "Сущность"
+                    : dfd
+                      ? "Процесс"
+                      : "Функция"}
               </button>
               <button
                 className={`tool-button ${connection ? "active" : ""}`}
+                disabled={erd && !d.nodes.length}
                 onClick={() => setConnection(connection ? null : {})}
               >
                 <ArrowUpRight size={17} />
@@ -1239,19 +1292,23 @@ export default function App() {
                 </IconButton>
               </div>
             )}
-            <span className="toolbar-separator" />
-            <button
-              className="tool-button decompose-button"
-              disabled={
-                !node ||
-                er ||
-                (dfd && (kindOf(node) !== "process" || !!node.contextOf))
-              }
-              onClick={() => node && askDecompose(node.id)}
-            >
-              <GitBranch size={17} />
-              Декомпозиция
-            </button>
+            {!erd && (
+              <>
+                <span className="toolbar-separator" />
+                <button
+                  className="tool-button decompose-button"
+                  disabled={
+                    !node ||
+                    er ||
+                    (dfd && (kindOf(node) !== "process" || !!node.contextOf))
+                  }
+                  onClick={() => node && askDecompose(node.id)}
+                >
+                  <GitBranch size={17} />
+                  Декомпозиция
+                </button>
+              </>
+            )}
             <div className="toolbar-spacer" />
             <IconButton
               title="Мостики на пересечениях"
@@ -1363,11 +1420,15 @@ export default function App() {
             <div className="connection-banner">
               <Link2 size={15} />
               <span>
-                {connection.arrowId
-                  ? "Щёлкните по блоку, чтобы подключить свободный конец."
-                  : connection.start
-                    ? "Щёлкните по получателю. У края блока можно выбрать сторону."
-                    : "Щёлкните по блоку-источнику, затем по получателю."}
+                {erd
+                  ? connection.start
+                    ? "Выберите вторую таблицу."
+                    : "Выберите первую таблицу на схеме или в списке."
+                  : connection.arrowId
+                    ? "Щёлкните по блоку, чтобы подключить свободный конец."
+                    : connection.start
+                      ? "Щёлкните по получателю. У края блока можно выбрать сторону."
+                      : "Щёлкните по блоку-источнику, затем по получателю."}
               </span>
               <button onClick={() => setConnection(null)}>
                 Отмена <X size={13} />
@@ -1448,10 +1509,14 @@ export default function App() {
           <div className="canvas-footer">
             <span className="canvas-hint">
               {node
-                ? "Потяните блок · дважды нажмите для декомпозиции"
+                ? erd
+                  ? "Потяните таблицу или измените её размер за угол"
+                  : "Потяните блок · дважды нажмите для декомпозиции"
                 : arrow
                   ? "Двойной щелчок по линии добавляет опорную точку"
-                  : "Выберите функцию или стрелку на схеме"}
+                  : erd
+                    ? "Выберите таблицу или связь"
+                    : "Выберите функцию или стрелку на схеме"}
             </span>
             <div className="zoom-control">
               <IconButton
@@ -1494,29 +1559,39 @@ export default function App() {
             <div className="properties-heading">
               <strong>
                 {node
-                  ? dfd
-                    ? kindNames[kindOf(node)]
-                    : "Функция"
+                  ? erd
+                    ? "Таблица"
+                    : idef1x
+                      ? "Сущность"
+                      : dfd
+                        ? kindNames[kindOf(node)]
+                        : "Функция"
                   : arrow
-                    ? "Стрелка"
+                    ? erd
+                      ? "Связь"
+                      : "Стрелка"
                     : "Свойства модели"}
               </strong>
-              <span>
-                {node
-                  ? blockCode(project, currentId, node.id)
-                  : arrow
-                    ? arrow.originArrowId
-                      ? "Наследование"
-                      : "Поток"
-                    : "Проект"}
-              </span>
+              {(!erd || !node) && (
+                <span>
+                  {node
+                    ? blockCode(project, currentId, node.id)
+                    : arrow
+                      ? arrow.originArrowId
+                        ? "Наследование"
+                        : erd
+                          ? "ERD"
+                          : "Поток"
+                      : "Проект"}
+                </span>
+              )}
             </div>
             {node ? (
               <>
                 <label>
                   Название
                   <Field
-                    aria-label="Название функции"
+                    aria-label={erd ? "Название таблицы" : "Название функции"}
                     multiline
                     readOnly={!!node.contextOf}
                     value={node.name}
@@ -1532,9 +1607,13 @@ export default function App() {
                 <label>
                   Описание
                   <Field
-                    aria-label="Описание функции"
+                    aria-label={erd ? "Описание таблицы" : "Описание функции"}
                     multiline
-                    placeholder="Что выполняет эта функция?"
+                    placeholder={
+                      erd
+                        ? "Какие данные хранит таблица?"
+                        : "Что выполняет эта функция?"
+                    }
                     readOnly={!!node.contextOf}
                     value={node.description}
                     onChange={(value) =>
@@ -1546,7 +1625,7 @@ export default function App() {
                     }
                   />
                 </label>
-                {er && (
+                {idef1x && (
                   <label>
                     АТРИБУТЫ (по строке, PK перед ключом)
                     <Field
@@ -1571,6 +1650,22 @@ export default function App() {
                       автоматически.
                     </small>
                   </label>
+                )}
+                {erd && (
+                  <ErdColumns
+                    key={node.id}
+                    table={node}
+                    diagram={d}
+                    update={(fn) =>
+                      commit((p) => {
+                        const dd = p.diagrams[currentId];
+                        fn(
+                          dd.nodes.find((n) => n.id === node.id)!,
+                          dd,
+                        );
+                      })
+                    }
+                  />
                 )}
                 <div className="property-section">
                   <span className="field-caption">Цвет блока</span>
@@ -1644,7 +1739,7 @@ export default function App() {
                   <label>
                     Ширина
                     <input
-                      aria-label="Ширина функции"
+                      aria-label={erd ? "Ширина таблицы" : "Ширина функции"}
                       type="number"
                       min="160"
                       max="650"
@@ -1663,14 +1758,14 @@ export default function App() {
                   <label>
                     Высота
                     <input
-                      aria-label="Высота функции"
+                      aria-label={erd ? "Высота таблицы" : "Высота функции"}
                       type="number"
                       min="80"
-                      max="300"
+                      max={erd ? 630 : 300}
                       value={node.h}
                       onChange={(e) => {
                         const v = Number(e.target.value);
-                        if (v >= 80 && v <= 300)
+                        if (v >= 80 && v <= (erd ? 630 : 300))
                           commit((p) => {
                             p.diagrams[currentId].nodes.find(
                               (n) => n.id === node.id,
@@ -1717,15 +1812,16 @@ export default function App() {
                   onClick={remove}
                 >
                   <Trash2 size={15} />
-                  Удалить функцию{node.childId ? " и её уровни" : ""}
+                  {erd ? "Удалить таблицу" : "Удалить функцию"}
+                  {node.childId ? " и её уровни" : ""}
                 </button>
               </>
             ) : arrow ? (
               <>
                 <label>
-                  Название потока
+                  {erd ? "Название связи" : "Название потока"}
                   <Field
-                    aria-label="Название потока"
+                    aria-label={erd ? "Название связи" : "Название потока"}
                     multiline
                     value={project.flows[arrow.flowId].name}
                     onChange={(value) =>
@@ -1736,7 +1832,7 @@ export default function App() {
                   />
                 </label>
                 <label>
-                  Определение потока
+                  {erd ? "Описание связи" : "Определение потока"}
                   <Field
                     multiline
                     value={project.flows[arrow.flowId].definition || ""}
@@ -1760,7 +1856,7 @@ export default function App() {
                     </span>
                   </div>
                 )}
-                {er && (
+                {idef1x && (
                   <label>
                     <input
                       type="checkbox"
@@ -1776,7 +1872,7 @@ export default function App() {
                     Идентифицирующая связь (FK входит в PK)
                   </label>
                 )}
-                {er && (
+                {idef1x && (
                   <>
                     <label>
                       КОЛИЧЕСТВО ДОЧЕРНИХ ЗАПИСЕЙ
@@ -1815,11 +1911,30 @@ export default function App() {
                     </label>
                   </>
                 )}
+                {erd && (
+                  <ErdRelationship
+                    arrow={arrow}
+                    diagram={d}
+                    update={(field, value) =>
+                      commit((p) => {
+                        p.diagrams[currentId].arrows.find(
+                          (a) => a.id === arrow.id,
+                        )![field] = value;
+                      })
+                    }
+                  />
+                )}
                 {(["source", "target"] as const).map((which) => {
                   const ep = arrow[which];
                   return (
                     <label key={which}>
-                      {which === "source" ? "ОТКУДА" : "КУДА"}
+                      {erd
+                        ? which === "source"
+                          ? "Крепление первой таблицы"
+                          : "Крепление второй таблицы"
+                        : which === "source"
+                          ? "ОТКУДА"
+                          : "КУДА"}
                       <select
                         aria-label={
                           which === "source"
@@ -1839,7 +1954,7 @@ export default function App() {
                           </option>
                         ) : (
                           <>
-                            <option value="">Не подключено</option>
+                            {!erd && <option value="">Не подключено</option>}
                             {d.nodes.flatMap((n) =>
                               (dfd
                                 ? sides
@@ -1851,8 +1966,20 @@ export default function App() {
                                   key={`${n.id}${side}`}
                                   value={`${n.id}|${side}`}
                                 >
-                                  {blockCode(project, currentId, n.id)} ·{" "}
-                                  {sideNames[side]} · {n.name}
+                                  {erd
+                                    ? n.name +
+                                      " · " +
+                                      {
+                                        left: "слева",
+                                        right: "справа",
+                                        top: "сверху",
+                                        bottom: "снизу",
+                                      }[side]
+                                    : blockCode(project, currentId, n.id) +
+                                      " · " +
+                                      sideNames[side] +
+                                      " · " +
+                                      n.name}
                                 </option>
                               )),
                             )}
@@ -2031,20 +2158,22 @@ export default function App() {
                       })}
                     </div>
                   )}
-                <button
-                  className="secondary-button"
-                  onClick={() => {
-                    let id = "";
-                    commit((p) => {
-                      id = branchArrow(p, currentId, arrow.id).id;
-                    });
-                    setSelected(id);
-                    setConnection({ arrowId: id });
-                  }}
-                >
-                  <GitBranch size={15} />
-                  Добавить ветвь
-                </button>
+                {!erd && (
+                  <button
+                    className="secondary-button"
+                    onClick={() => {
+                      let id = "";
+                      commit((p) => {
+                        id = branchArrow(p, currentId, arrow.id).id;
+                      });
+                      setSelected(id);
+                      setConnection({ arrowId: id });
+                    }}
+                  >
+                    <GitBranch size={15} />
+                    Добавить ветвь
+                  </button>
+                )}
                 <button
                   className="quiet-button reset-route"
                   onClick={() =>
@@ -2089,7 +2218,9 @@ export default function App() {
                   <Trash2 size={15} />
                   {arrow.originArrowId
                     ? "Удалить с этой диаграммы"
-                    : "Удалить стрелку"}
+                    : erd
+                      ? "Удалить связь"
+                      : "Удалить стрелку"}
                 </button>
               </>
             ) : (
@@ -2135,32 +2266,38 @@ export default function App() {
                 <div className="property-section">
                   <span className="field-caption">На этой диаграмме</span>
                   <div className="stat-row">
-                    <span>{dfd ? "Элементы" : "Функции"}</span>
+                    <span>
+                      {erd ? "Таблицы" : dfd ? "Элементы" : "Функции"}
+                    </span>
                     <b>{d.nodes.length}</b>
                   </div>
                   <div className="stat-row">
-                    <span>Стрелки</span>
+                    <span>{erd ? "Связи" : "Стрелки"}</span>
                     <b>{d.arrows.length}</b>
                   </div>
-                  <div className="stat-row">
-                    <span>Наследованные</span>
-                    <b>{d.arrows.filter((a) => a.originArrowId).length}</b>
-                  </div>
+                  {!erd && (
+                    <div className="stat-row">
+                      <span>Наследованные</span>
+                      <b>{d.arrows.filter((a) => a.originArrowId).length}</b>
+                    </div>
+                  )}
                 </div>
                 <div className="empty-properties">
                   <MousePointer2 size={25} />
                   <p>Выберите элемент на схеме, чтобы изменить его свойства.</p>
                 </div>
-                <div className="legend">
-                  <span>
-                    <i className="legend-inherited" />
-                    Наследованная стрелка
-                  </span>
-                  <span>
-                    <i className="legend-pending" />
-                    Нужно подключить к функции
-                  </span>
-                </div>
+                {!erd && (
+                  <div className="legend">
+                    <span>
+                      <i className="legend-inherited" />
+                      Наследованная стрелка
+                    </span>
+                    <span>
+                      <i className="legend-pending" />
+                      Нужно подключить к функции
+                    </span>
+                  </div>
+                )}
               </>
             )}
             <div className="properties-bottom">
@@ -2185,13 +2322,13 @@ export default function App() {
             (n, d) => n + d.nodes.length,
             0,
           )}{" "}
-          функций
+          {erd ? "таблиц" : "функций"}
         </span>
         <button onClick={() => setHelp(true)}>
           <Keyboard size={13} />
           Горячие клавиши
         </button>
-        <span className="status-version">IDEF Studio 0.6.1</span>
+        <span className="status-version">IDEF Studio 0.7.1</span>
       </footer>
       {issuesOpen && (
         <div className="issues-panel">
@@ -2337,15 +2474,14 @@ export default function App() {
                 aria-label="Нотация"
                 value={newNotation}
                 onChange={(e) =>
-                  setNewNotation(
-                    e.target.value as "IDEF0" | "DFD" | "IDEF3" | "IDEF1X",
-                  )
+                  setNewNotation(e.target.value as Project["notation"])
                 }
               >
                 <option>IDEF0</option>
                 <option>DFD</option>
                 <option>IDEF3</option>
                 <option>IDEF1X</option>
+                <option value="ERD">ERD (1 и ∞)</option>
               </select>
             </label>
             <p>
@@ -2365,15 +2501,17 @@ export default function App() {
                 onClick={() => {
                   const p =
                     replace === "demo"
-                      ? newNotation === "IDEF1X"
-                        ? idef1xDemo()
-                        : newNotation === "IDEF3"
-                          ? idef3Demo()
-                          : newNotation === "DFD"
-                            ? dfdDemo()
-                            : demoProject()
+                      ? newNotation === "ERD"
+                        ? erdDemo()
+                        : newNotation === "IDEF1X"
+                          ? idef1xDemo()
+                          : newNotation === "IDEF3"
+                            ? idef3Demo()
+                            : newNotation === "DFD"
+                              ? dfdDemo()
+                              : demoProject()
                       : newProject("Новая модель", newNotation);
-                  if (replace === "new") {
+                  if (replace === "new" && newNotation !== "ERD") {
                     const n = addBlock(
                       p,
                       p.rootId,
@@ -2420,7 +2558,7 @@ export default function App() {
                 <X size={19} />
               </IconButton>
             </div>
-            {dfd && (
+            {dfd && !erd && (
               <p>
                 <b>DFD.</b> На контексте создайте один процесс и внешние
                 сущности. При декомпозиции добавьте процессы и хранилища, затем
@@ -2435,37 +2573,55 @@ export default function App() {
               Кнопка «Мостики на пересечениях» включает их для всей модели;
               настройка сохраняется в файле и учитывается при экспорте.
             </p>
-            <ol>
-              <li>
-                <strong>Начните с контекста A-0.</strong> Одна функция A0
-                описывает весь процесс. Назовите её в правой панели.
-              </li>
-              <li>
-                <strong>Добавьте граничные стрелки.</strong> Выберите функцию и
-                используйте четыре кнопки на панели: вход слева, управление
-                сверху, выход справа, механизм снизу.
-              </li>
-              <li>
-                <strong>Создайте декомпозицию.</strong> Дважды нажмите функцию
-                или кнопку «Декомпозиция». Все связанные стрелки появятся на
-                границе новой диаграммы.
-              </li>
-              <li>
-                <strong>Подключите наследованные стрелки.</strong> Нажмите
-                жёлтый плюс у свободного конца, затем нужный блок. Можно выбрать
-                функцию в свойствах стрелки.
-              </li>
-              <li>
-                <strong>Свяжите внутренние функции.</strong> Нажмите на
-                блок-источник, затем на блок-получатель. Подписи, блоки,
-                граничные точки и квадрат маршрута можно перетаскивать.
-              </li>
-              <li>
-                <strong>Сохраните результат.</strong> Ctrl+S сохраняет
-                редактируемый проект. Экспорт SVG/PDF сохраняет текущую
-                диаграмму.
-              </li>
-            </ol>
+            {erd ? (
+              <ol>
+                <li>
+                  Нажмите <strong>Таблица</strong>. Название и столбцы
+                  редактируются справа.
+                </li>
+                <li>
+                  В свойствах столбца задайте тип данных, PK, NULL или ссылку FK
+                  на другой столбец.
+                </li>
+                <li>
+                  Нажмите <strong>Связь</strong> и выберите две таблицы на схеме
+                  или в дереве. У двух концов связи можно задать разную
+                  кратность.
+                </li>
+              </ol>
+            ) : (
+              <ol>
+                <li>
+                  <strong>Начните с контекста A-0.</strong> Одна функция A0
+                  описывает весь процесс. Назовите её в правой панели.
+                </li>
+                <li>
+                  <strong>Добавьте граничные стрелки.</strong> Выберите функцию
+                  и используйте четыре кнопки на панели: вход слева, управление
+                  сверху, выход справа, механизм снизу.
+                </li>
+                <li>
+                  <strong>Создайте декомпозицию.</strong> Дважды нажмите функцию
+                  или кнопку «Декомпозиция». Все связанные стрелки появятся на
+                  границе новой диаграммы.
+                </li>
+                <li>
+                  <strong>Подключите наследованные стрелки.</strong> Нажмите
+                  жёлтый плюс у свободного конца, затем нужный блок. Можно
+                  выбрать функцию в свойствах стрелки.
+                </li>
+                <li>
+                  <strong>Свяжите внутренние функции.</strong> Нажмите на
+                  блок-источник, затем на блок-получатель. Подписи, блоки,
+                  граничные точки и квадрат маршрута можно перетаскивать.
+                </li>
+                <li>
+                  <strong>Сохраните результат.</strong> Ctrl+S сохраняет
+                  редактируемый проект. Экспорт SVG/PDF сохраняет текущую
+                  диаграмму.
+                </li>
+              </ol>
+            )}
             <div className="shortcut-grid">
               <span>
                 <kbd>Ctrl S</kbd>Сохранить
@@ -2486,12 +2642,15 @@ export default function App() {
                 <kbd>Esc</kbd>Завершить связь
               </span>
             </div>
-            <p className="help-footnote">
-              Версия 0.2: стрелки обходят блоки автоматически. Двойной щелчок по
-              линии добавляет опорную точку; двойной щелчок по точке удаляет её.
-              Туннель в свойствах стрелки скрывает её на следующем уровне,
-              сохраняя подключения. Коды I/C/O/M связывают границы с родителем.
-            </p>
+            {!erd && (
+              <p className="help-footnote">
+                Версия 0.2: стрелки обходят блоки автоматически. Двойной щелчок
+                по линии добавляет опорную точку; двойной щелчок по точке
+                удаляет её. Туннель в свойствах стрелки скрывает её на следующем
+                уровне, сохраняя подключения. Коды I/C/O/M связывают границы с
+                родителем.
+              </p>
+            )}
             <button className="primary-button" onClick={() => setHelp(false)}>
               Начать работу
             </button>

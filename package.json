@@ -1,8 +1,8 @@
 {
   "name": "idef-studio",
-  "version": "0.6.1",
+  "version": "0.7.1",
   "private": true,
-  "description": "Учебный редактор IDEF0, DFD, IDEF3 и IDEF1X",
+  "description": "Учебный редактор IDEF0, DFD, IDEF3, IDEF1X и ERD",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

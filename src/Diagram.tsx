@@ -1,5 +1,10 @@
-import { inheritedEnd } from "./dfd";
 import { attributes } from "./idef1x";
+import {
+  ErdEnds,
+  ErdTable,
+  erdEndPositions,
+  erdEndTextSize,
+} from "./ErdSymbols";
 import { crossingBridges, bridgePath } from "./crossings";
 import { useMemo } from "react";
 import {
@@ -93,10 +98,25 @@ function placeLabels(
   d: Diagram,
   labels: Map<string, ArrowLabel>,
   geometries: Map<string, ReturnType<typeof arrowGeometry>>,
+  erd: boolean,
 ) {
   const used = [...labels.values()]
     .filter((label) => label.manual)
     .map(({ point, lines }) => labelBox(point, lines));
+  if (erd) {
+    const radius = erdEndTextSize / 2 + 3;
+    for (const { points } of geometries.values()) {
+      for (const point of erdEndPositions(points)) {
+        if (point)
+          used.push({
+            x: point.x - radius,
+            y: point.y - radius,
+            w: 2 * radius,
+            h: 2 * radius,
+          });
+      }
+    }
+  }
   const segments = [...geometries.values()].flatMap(({ points }) =>
     points.slice(1).map((b, index) => {
       const a = points[index];
@@ -284,9 +304,9 @@ export function DiagramContent({
       }
       result.set(a.id, { point: label, lines: wrap(name, labelMax), manual });
     }
-    placeLabels(d, result, geometries);
+    placeLabels(d, result, geometries, notation === "ERD");
     return result;
-  }, [arrows, d, geometries, p.flows]);
+  }, [arrows, d, geometries, notation, p.flows]);
   const strokes = new Map(
     arrows.map((a) => [
       a.id,
@@ -354,7 +374,12 @@ export function DiagramContent({
         letterSpacing="1.7"
         fill="#8492a6"
       >
-        {notation} · {diagramId === p.rootId ? "КОНТЕКСТ" : "ДЕКОМПОЗИЦИЯ"}
+        {notation} ·{" "}
+        {notation === "ERD"
+          ? "МОДЕЛЬ ДАННЫХ"
+          : diagramId === p.rootId
+            ? "КОНТЕКСТ"
+            : "ДЕКОМПОЗИЦИЯ"}
       </text>
       <text
         x="1400"
@@ -433,9 +458,14 @@ export function DiagramContent({
                   : undefined
               }
               strokeLinejoin="round"
-              markerEnd={"url(#" + markerId(ink) + ")"}
+              markerEnd={
+                notation === "ERD" ? undefined : "url(#" + markerId(ink) + ")"
+              }
               pointerEvents="none"
             />
+            {notation === "ERD" && (
+              <ErdEnds points={geo.points} arrow={a} ink={ink} />
+            )}
             {notation === "IDEF1X" && a.target && (
               <text
                 x={geo.points.at(-1)!.x - 14}
@@ -496,6 +526,7 @@ export function DiagramContent({
             {interactive && bp && (
               <g>
                 <circle
+                  data-arrow-boundary={a.id}
                   cx={bp.x}
                   cy={bp.y}
                   r={active ? 7 : 5}
@@ -784,7 +815,9 @@ export function DiagramContent({
                       : "Процесс"}
               </text>
             )}
-            {notation === "IDEF1X" ? (
+            {notation === "ERD" ? (
+              <ErdTable table={n} />
+            ) : notation === "IDEF1X" ? (
               <g>
                 <SvgText
                   text={n.referentId ? "↗ " + n.name : n.name}
@@ -977,11 +1010,7 @@ export function DiagramContent({
         selectedArrow &&
         (["source", "target"] as const).map((end) => {
           const ep = selectedArrow[end];
-          if (
-            ep?.kind !== "node" ||
-            (notation === "DFD" && inheritedEnd(selectedArrow, end))
-          )
-            return null;
+          if (ep?.kind !== "node") return null;
           const points = geometries.get(selectedArrow.id)!.points;
           const pt = end === "source" ? points[0] : points.at(-1)!;
           const horizontal = ep.side === "top" || ep.side === "bottom";

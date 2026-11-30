@@ -1,10 +1,13 @@
 name: macOS installer
-on: [workflow_dispatch, workflow_call]
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   macos-arm64:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,12 +17,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run package:mac -- --publish never
-      - name: Verify the app and disk image
+      - name: Launch the application from the disk image
         run: |
-          codesign --verify --deep --strict --verbose=2 "release/mac-arm64/IDEF Studio.app"
-          lipo -verify_arch arm64 "release/mac-arm64/IDEF Studio.app/Contents/MacOS/IDEF Studio"
-          hdiutil verify release/*.dmg
-      - run: node tests/block-routing-ui.cjs "release/mac-arm64/IDEF Studio.app/Contents/MacOS/IDEF Studio"
+          set -euo pipefail
+          work=$(mktemp -d)
+          mkdir -p "$work/mount" "$work/installed"
+          dmg=$(find release -maxdepth 1 -name '*.dmg' -print)
+          test -f "$dmg"
+          hdiutil verify "$dmg"
+          hdiutil attach -readonly -nobrowse -mountpoint "$work/mount" "$dmg"
+          trap 'hdiutil detach "$work/mount" || true' EXIT
+          app="$work/installed/IDEF Studio.app"
+          ditto "$work/mount/IDEF Studio.app" "$app"
+          hdiutil detach "$work/mount"
+          trap - EXIT
+          codesign --verify --deep --strict --verbose=2 "$app"
+          exe="$app/Contents/MacOS/IDEF Studio"
+          lipo -verify_arch arm64 "$exe"
+          node tests/macos-launch.cjs "$exe"
       - uses: actions/upload-artifact@v4
         with:
           name: IDEF-Studio-macOS-arm64
