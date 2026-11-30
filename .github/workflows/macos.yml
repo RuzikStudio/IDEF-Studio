@@ -31,6 +31,8 @@ jobs:
           ditto "$work/mount/IDEF Studio.app" "$app"
           hdiutil detach "$work/mount"
           trap - EXIT
+          test -s "$app/Contents/Resources/LICENSE-project.txt"
+          test -d "$app/Contents/Resources/examples"
           codesign --verify --deep --strict --verbose=2 "$app"
           exe="$app/Contents/MacOS/IDEF Studio"
           lipo -verify_arch arm64 "$exe"

@@ -1,12 +1,12 @@
 # IDEF Studio
 
-[![Скачать для Windows](https://img.shields.io/badge/Windows_x64-Setup_0.6.1-2563eb?style=for-the-badge&logo=windows)](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.6.1/IDEF-Studio-0.6.1-Windows-x64-Setup.exe)
+[![Скачать для Windows](https://img.shields.io/badge/Windows_x64-Setup_0.7.1-2563eb?style=for-the-badge&logo=windows)](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-0.7.1-Windows-x64-Setup.exe)
 
-[Windows без установки — ZIP](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.6.1/IDEF-Studio-Windows-x64.zip) · [Контрольные суммы SHA-256](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.6.1/SHA256.txt)
+[Windows без установки — ZIP](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/IDEF-Studio-Windows-x64.zip) · [Контрольные суммы SHA-256](https://github.com/RuzikStudio/IDEF-Studio/releases/download/v0.7.1/SHA256.txt)
 
 На Windows запустите Setup. Если скачали ZIP, распакуйте весь архив и откройте **IDEF Studio.exe**. Аккаунт GitHub и Node.js для запуска не нужны.
 
-IDEF Studio — локальный учебный редактор диаграмм. Версия 0.6.1, предварительный выпуск.
+IDEF Studio — локальный учебный редактор диаграмм. Версия 0.7.1, предварительный выпуск.
 
 | Нотация | Доступно | Ограничения |
 | --- | --- | --- |

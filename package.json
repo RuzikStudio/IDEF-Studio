@@ -49,22 +49,22 @@
       "target": "dir",
       "signAndEditExecutable": true,
       "icon": "electron/icon.ico",
-      "signExecutable": false
+      "signExecutable": false,
+      "extraFiles": [
+        {
+          "from": "LICENSE",
+          "to": "LICENSE-project.txt"
+        },
+        {
+          "from": "THIRD_PARTY_NOTICES.txt",
+          "to": "THIRD_PARTY_NOTICES.txt"
+        },
+        {
+          "from": "examples",
+          "to": "examples"
+        }
+      ]
     },
-    "extraFiles": [
-      {
-        "from": "LICENSE",
-        "to": "LICENSE-project.txt"
-      },
-      {
-        "from": "THIRD_PARTY_NOTICES.txt",
-        "to": "THIRD_PARTY_NOTICES.txt"
-      },
-      {
-        "from": "examples",
-        "to": "examples"
-      }
-    ],
     "mac": {
       "target": [
         {
@@ -79,7 +79,22 @@
       "minimumSystemVersion": "13.0",
       "identity": "-",
       "hardenedRuntime": false,
-      "notarize": false
+      "notarize": false,
+      "extraResources": [
+        {
+          "from": "LICENSE",
+          "to": "LICENSE-project.txt"
+        },
+        {
+          "from": "THIRD_PARTY_NOTICES.txt",
+          "to": "THIRD_PARTY_NOTICES.txt"
+        },
+        {
+          "from": "examples",
+          "to": "examples"
+        }
+      ],
+      "timestamp": "none"
     },
     "dmg": {
       "artifactName": "IDEF-Studio-${version}-macOS-${arch}.${ext}"
