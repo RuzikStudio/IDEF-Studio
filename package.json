@@ -75,7 +75,7 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "icon": "electron/icon.png",
+      "icon": "electron/icon.svg",
       "minimumSystemVersion": "13.0",
       "identity": "-",
       "hardenedRuntime": false,
