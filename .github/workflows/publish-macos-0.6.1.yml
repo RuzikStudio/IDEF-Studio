@@ -15,7 +15,7 @@ jobs:
       github.event.workflow_run.head_sha == 'dccb75ed4dc334933f7ecde84529c2fe202cc76b'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: IDEF-Studio-macOS-arm64
           path: assets
